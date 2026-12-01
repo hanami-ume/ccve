@@ -1,38 +1,83 @@
 #!/bin/sh
+# CCVE web control script -- patched locally for ompweb 0.5.x.
+#
+# Differences from the upstream version shipped in the repo:
+#   * ompweb 0.5.x has no `ompweb host` subcommand (that arrived in 0.7.x).
+#     In 0.5.x the web server spawns omp sessions itself, so there is no
+#     separate host daemon to start or stop.
+#   * default port is 1337 (the port this box serves), override with
+#     CCVE_WEB_PORT.
+#   * ~/.omp/agent/web-service.env carries the port, the web password, the
+#     omp binary path and the provider API keys; source it so the server is
+#     started with the same environment it currently runs with.
+#   * the service is supervised by systemd (ccve-web.service) when available,
+#     so the web UI survives a reboot.
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PORT="${CCVE_WEB_PORT:-30177}"
+ENV_FILE="${OMP_WEB_ENV_FILE:-$HOME/.omp/agent/web-service.env}"
+
+if [ -f "$ENV_FILE" ]; then
+	set -a
+	. "$ENV_FILE"
+	set +a
+fi
+
+PORT="${CCVE_WEB_PORT:-${PORT:-1337}}"
+BIND="${CCVE_WEB_HOSTNAME:-${OMP_WEB_HOSTNAME:-0.0.0.0}}"
+export PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}"
+export OMP_WEB_OMP_BIN="${OMP_WEB_OMP_BIN:-$HOME/.local/bin/omp}"
+export OMP_WEB_NO_OPEN=1
+
 mkdir -p "$ROOT/logs"
 
-export PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}"
+alive() {
+	curl -sf --noproxy '*' -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null
+}
 
 if [ "$1" = "stop" ]; then
-	pkill -f "ompweb host" 2>/dev/null && echo "host: stopped" || echo "host: not running"
-	pkill -f "ompweb --port" 2>/dev/null && echo "web: stopped" || echo "web: not running"
+	if systemctl list-unit-files ccve-web.service >/dev/null 2>&1 &&
+		systemctl is-active --quiet ccve-web 2>/dev/null; then
+		sudo systemctl stop ccve-web
+		echo "web: stopped (systemd)"
+	else
+		pid="$(pgrep -f 'ompwe[b]' | head -1 || true)"
+		if [ -n "$pid" ]; then
+			pkill -P "$pid" 2>/dev/null || true
+			kill "$pid" 2>/dev/null || true
+			echo "web: stopped"
+		else
+			echo "web: not running"
+		fi
+	fi
+	echo "containers: docker ps -a --filter label=ccve.id -q | xargs -r docker rm -f"
 	exit 0
 fi
 
-if pgrep -f "ompweb host" >/dev/null 2>&1; then
-	echo "host: already running"
-else
-	setsid ompweb host >"$ROOT/logs/ompweb-host.log" 2>&1 </dev/null &
-	echo "host: started"
-fi
-
-if curl -sf --noproxy '*' -o /dev/null "http://127.0.0.1:$PORT/"; then
-	echo "web: already running on $PORT"
-else
-	setsid ompweb --port "$PORT" --no-open >"$ROOT/logs/ompweb-web.log" 2>&1 </dev/null &
+if systemctl list-unit-files ccve-web.service >/dev/null 2>&1; then
+	sudo systemctl restart ccve-web
 	i=0
 	while [ $i -lt 30 ]; do
-		if curl -sf --noproxy '*' -o /dev/null "http://127.0.0.1:$PORT/"; then
-			break
-		fi
+		alive && break
 		i=$((i + 1))
 		sleep 1
 	done
-	echo "web: http://127.0.0.1:$PORT"
+	echo "web: started (systemd) on $BIND:$PORT"
+else
+	if alive; then
+		echo "web: already running on $BIND:$PORT"
+	else
+		setsid ompweb --port "$PORT" --hostname "$BIND" --no-open \
+			>"$ROOT/logs/ompweb-web.log" 2>&1 </dev/null &
+		i=0
+		while [ $i -lt 30 ]; do
+			alive && break
+			i=$((i + 1))
+			sleep 1
+		done
+		echo "web: started on $BIND:$PORT"
+	fi
 fi
 
+echo "url: http://$BIND:$PORT"
 echo "tunnel: ssh -L $PORT:127.0.0.1:$PORT <vps>"
