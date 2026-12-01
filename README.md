@@ -16,8 +16,9 @@
 
 ```
 extensions/ccnvd/        /ccnvd 挖掘 · /ppoc 报送 · /pfix 修复
+  rules.md               规则速查：计分、CNVD 级别、原创认定、收录友好度
   brief.md               赛道门槛、选型、挖掘、定级、修复设计、验收
-  idea.md                开源选型库：star+fork+watch 核验、按危害级别选方向
+  idea.md                开源选型库：国产开源优先 + 冲高危 + star+fork+watch 核验
   pack.md                CNVD 报送材料规范（收录为计量基准）
   fix.md                 上游修复 PR 规范（不引入回归、披露合规）
 tools/container.ts       复现容器工具（web/debug 两类镜像）

@@ -21,6 +21,7 @@ ln -sfn "$ROOT/extensions/ccnvd/brief.md" "$AGENT_DIR/extensions/ccnvd/brief.md"
 ln -sfn "$ROOT/extensions/ccnvd/idea.md" "$AGENT_DIR/extensions/ccnvd/idea.md"
 ln -sfn "$ROOT/extensions/ccnvd/pack.md" "$AGENT_DIR/extensions/ccnvd/pack.md"
 ln -sfn "$ROOT/extensions/ccnvd/fix.md" "$AGENT_DIR/extensions/ccnvd/fix.md"
+ln -sfn "$ROOT/extensions/ccnvd/rules.md" "$AGENT_DIR/extensions/ccnvd/rules.md"
 echo "extension: ccnvd"
 
 # images/<kind>/<name>.Dockerfile  ->  ccnvd-<kind>:<name>

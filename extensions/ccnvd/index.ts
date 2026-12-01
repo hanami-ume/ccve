@@ -19,7 +19,7 @@ export default function (pi: ExtensionAPI) {
 				[
 					"先建 goal，再开始工作。第一步只做一件事：调用 `goal` 工具，`op` 为 `create`，`objective` 填下面的《任务要求》全文。其余的选目标、建目录都在 goal 建好之后做。",
 					"",
-					"选型库与门槛核验在 `extensions/ccnvd/idea.md`（开源 + star+fork+watch≥500），开工前先读 `board.md`。挖到并验证后，报送走 `/ppoc`、修复走 `/pfix`。",
+					"规则速查在 `extensions/ccnvd/rules.md`（计分、级别、原创认定、收录友好度），选型库在 `idea.md`（国产开源优先 + 冲高危 + star+fork+watch≥500），开工前先读 `board.md`。挖到并验证后，报送走 `/ppoc`、修复走 `/pfix`。",
 					"",
 					"# 任务要求",
 					"",
