@@ -1,0 +1,26 @@
+#!/bin/sh
+# Reap ccve debug containers whose TTL deadline has passed.
+#
+# The container tool stamps every container it starts with a ccve.ttl label
+# holding the unix timestamp it expires at, and reaps expired ones on each
+# call. This script is the backstop for the case where no session is running
+# at all -- run it from a systemd timer so a container cannot outlive its
+# deadline by more than the timer interval.
+set -u
+
+NOW=$(date +%s)
+REAPED=0
+
+docker ps -a --filter label=ccve.ttl --format '{{.ID}}	{{.Label "ccve.ttl"}}	{{.Label "ccve.target"}}' 2>/dev/null |
+while IFS="$(printf '\t')" read -r id deadline target; do
+	[ -n "${id:-}" ] || continue
+	case "${deadline:-}" in
+		'' | *[!0-9]*) continue ;;
+	esac
+	[ "$deadline" -gt "$NOW" ] && continue
+	if docker rm -f "$id" >/dev/null 2>&1; then
+		echo "reaped ${id} (target=${target:-?}, expired ${deadline})"
+	fi
+done
+
+exit 0

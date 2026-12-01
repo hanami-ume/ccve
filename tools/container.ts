@@ -1,3 +1,4 @@
+ 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
@@ -7,6 +8,13 @@ const DEFAULT_TIMEOUT_SECONDS = 600;
 const TARGET_ENTRY = "ccve.target";
 const TARGET_RE = /^[a-zA-Z0-9._-]+$/;
 const ID_RE = /^[a-f0-9]{6,64}$/;
+
+// Debug containers get a hard expiry so a session that walks away cannot leave
+// a 2 GB container running for a day. The deadline is a unix timestamp stored
+// in the ccve.ttl label; it is reaped by this tool on the next call and by
+// bin/ttl-reap on a timer.
+const TTL_LABEL = "ccve.ttl";
+const DEFAULT_TTL_SECONDS = Number(process.env.CCVE_CONTAINER_TTL ?? 7200);
 
 function tail(text: string, lines: number): string {
 	const all = text.split("\n");
@@ -54,6 +62,26 @@ const factory: CustomToolFactory = (pi) => {
 		return listed.stdout.trim().split("\n").filter(Boolean);
 	};
 
+	/** Remove every ccve container whose TTL deadline has passed. */
+	const reapExpired = async (): Promise<string[]> => {
+		const listed = await pi.exec("docker", [
+			"ps", "-a", "--filter", `label=${TTL_LABEL}`,
+			"--format", `{{.ID}}\t{{.Label "${TTL_LABEL}"}}`,
+		]);
+		const now = Math.floor(Date.now() / 1000);
+		const expired: string[] = [];
+		for (const line of listed.stdout.trim().split("\n")) {
+			if (!line) continue;
+			const [id, deadline] = line.split("\t");
+			const at = Number(deadline);
+			if (id && Number.isFinite(at) && at <= now) expired.push(id);
+		}
+		if (expired.length > 0) {
+			await pi.exec("docker", ["rm", "-f", ...expired]);
+		}
+		return expired;
+	};
+
 	return {
 		name: "container",
 		label: "Container",
@@ -61,26 +89,33 @@ const factory: CustomToolFactory = (pi) => {
 			"Debug containers for this session's target: gdb, pwndbg, pwntools, ROPgadget, compilers. " +
 			"Runs as your host uid and mounts work/<target> at the same absolute path, so files it writes are the same files. " +
 			"op=run starts one from an image you pick and returns its docker container id; op=exec runs a command in it by that id. " +
-			"A target may have several containers. When it has exactly one, id may be omitted.",
+			"A target may have several containers. When it has exactly one, id may be omitted. " +
+			"Native targets use a ccve-debug:* image; agent targets use ccve-agent:py or ccve-agent:node.",
 		loadMode: "essential",
 		approval: "exec",
 		parameters: pi.zod.object({
 			op: pi.zod.enum(["run", "exec", "stop", "rm", "ls"]),
 			target: pi.zod.string().optional().describe("Target name under work/. Remembered after the first call"),
 			id: pi.zod.string().optional().describe("Docker container id. Optional when the target has exactly one container"),
-			image: pi.zod.string().optional().describe("Image for op=run, e.g. ccve-debug:debian-13"),
+			image: pi.zod.string().optional().describe("Image for op=run, e.g. ccve-debug:debian-13 or ccve-agent:py"),
 			cmd: pi.zod.string().optional().describe("Shell command. Required for op=exec"),
 			timeout: pi.zod.number().optional().describe("Seconds. Default 600"),
+			ttl: pi.zod.number().optional().describe("Seconds until the container is reaped. Default 7200. 0 disables the deadline"),
 		}),
 
 		async execute(_toolCallId, params, _onUpdate, ctx, signal) {
+			// Every call is a chance to clear out containers whose deadline passed.
+			const reaped = await reapExpired();
+
 			if (params.op === "ls") {
 				const filter = params.target ? `label=ccve.target=${params.target}` : "label=ccve.target";
 				const listed = await pi.exec("docker", [
 					"ps", "-a", "--filter", filter,
-					"--format", '{{.ID}}\t{{.Label "ccve.target"}}\t{{.Image}}\t{{.Status}}',
+					"--format", '{{.ID}}\t{{.Label "ccve.target"}}\t{{.Image}}\t{{.Status}}\t{{.Label "ccve.ttl"}}',
 				]);
-				return { content: [{ type: "text", text: listed.stdout.trim() || "(none)" }] };
+				const body = listed.stdout.trim() || "(none)";
+				const note = reaped.length > 0 ? `\n(reaped ${reaped.length} expired container(s))` : "";
+				return { content: [{ type: "text", text: body + note }] };
 			}
 
 			const target = resolveTarget(ctx, params.target);
@@ -93,17 +128,22 @@ const factory: CustomToolFactory = (pi) => {
 				const image = params.image?.trim();
 				const available = async () => {
 					const listed = await pi.exec("docker", [
-						"images", "ccve-debug", "--format", "{{.Repository}}:{{.Tag}}",
+						"images", "--format", "{{.Repository}}:{{.Tag}}",
 					]);
-					return listed.stdout.trim().split("\n").filter(Boolean).join(", ") || "(none — run bin/install)";
+					const tags = listed.stdout.trim().split("\n").filter(Boolean)
+						.filter((tag) => tag.startsWith("ccve-debug:") || tag.startsWith("ccve-agent:"));
+					return tags.join(", ") || "(none — run bin/install)";
 				};
 				if (!image) throw new Error(`op=run needs image. Available: ${await available()}`);
 				const check = await pi.exec("docker", ["image", "inspect", image]);
 				if (check.code !== 0) throw new Error(`image ${image} not found. Available: ${await available()}`);
 
+				const ttl = params.ttl ?? DEFAULT_TTL_SECONDS;
+				const deadline = ttl > 0 ? Math.floor(Date.now() / 1000) + ttl : 0;
 				const created = await pi.exec("docker", [
 					"run", "-d",
 					"--label", `ccve.target=${target}`,
+					"--label", `${TTL_LABEL}=${deadline}`,
 					"--cpus", "1.5", "--memory", "2g",
 					"--user", `${uid}:${gid}`,
 					"-v", `${dir}:${dir}`,
@@ -114,7 +154,8 @@ const factory: CustomToolFactory = (pi) => {
 				if (created.code !== 0) {
 					throw new Error(`docker run failed: ${created.stderr.trim() || created.stdout.trim() || `exit ${created.code}`}`);
 				}
-				return { content: [{ type: "text", text: `started ${created.stdout.trim().slice(0, 12)} (${image}, ${dir})` }] };
+				const when = ttl > 0 ? `, expires in ${ttl}s` : ", no expiry";
+				return { content: [{ type: "text", text: `started ${created.stdout.trim().slice(0, 12)} (${image}, ${dir}${when})` }] };
 			}
 
 			const ids = await listIds(target);
