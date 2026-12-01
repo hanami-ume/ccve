@@ -19,7 +19,7 @@ export default function (pi: ExtensionAPI) {
 				[
 					"先建 goal，再开始工作。第一步只做一件事：调用 `goal` 工具，`op` 为 `create`，`objective` 填下面的《任务要求》全文。其余的选目标、建目录都在 goal 建好之后做。",
 					"",
-					"选型库在 `extensions/ccnvd/idea.md`，测绘工具是 `recon`，开工前先读 `board.md`。",
+					"选型库与门槛核验在 `extensions/ccnvd/idea.md`（开源 + star+fork+watch≥500），开工前先读 `board.md`。挖到并验证后，报送走 `/ppoc`、修复走 `/pfix`。",
 					"",
 					"# 任务要求",
 					"",
@@ -40,6 +40,22 @@ export default function (pi: ExtensionAPI) {
 					"# 打包要求",
 					"",
 					read("pack.md"),
+				].join("\n"),
+			);
+		},
+	});
+
+	pi.registerCommand("pfix", {
+		description: "Turn a verified vulnerability into an upstream fix PR",
+
+		handler: async () => {
+			pi.sendUserMessage(
+				[
+					"把已验证的漏洞做成可被上游合并的修复 PR。目标从当前会话的 work/ 目录取，先读 notes/{finding,chain,fix}.md 确认漏洞与修复方案。",
+					"",
+					"# 修复要求",
+					"",
+					read("fix.md"),
 				].join("\n"),
 			);
 		},

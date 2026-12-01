@@ -1,31 +1,30 @@
 # CCNVD
 
-用 [oh-my-pi](https://github.com/can1357/oh-my-pi)（`omp`）在单台 VPS 上挖掘国产软件/设备的 **CNVD 通用型漏洞** 的工作流。一个目标一个会话，会话跑在 goal 模式下自己推进：选产品 → 本地搭环境审洞 → 本地验通 → 被动测绘坐实影响范围与 10 例案例 → 产出可向 CNVD 报送的材料。
+面向 **2025 开源安全奖励计划 · 开源漏洞挖掘赛道**的工作流：用 [oh-my-pi](https://github.com/can1357/oh-my-pi)（`omp`）在单台 VPS 上，自主挖掘开源软件漏洞 → 提交 CNVD 收录 → 提交上游修复。一个目标一个会话，goal 模式自己推进。
 
-> 由 CVE 挖掘工作流（CVE/CNA 赛道）迭代而来。审计内核（skills + 调试容器 + 撞车/负向对照纪律）复用，改的是选型、测绘、验证形态与提交归档口径。
+> 由 CVE 挖掘工作流迭代而来。审计内核（skills + 调试容器 + 撞车/负向对照纪律）复用，改的是目标门槛、级别计量与"挖掘+修复"双交付。
 
-## 和 CVE 赛道的区别
+## 赛道规则（决定一切）
 
-| | CVE/CNA | CNVD |
-| --- | --- | --- |
-| 收录偏好 | 开源国际项目 | **国产软件/设备** |
-| 价值锚点 | RCE > OOB > 泄露，只报 T0 | **通用型**，按录用率排缺陷类 |
-| 发证门槛 | advisory/CNA 表单 | CVSS2.0>4.0 + 厂商资本≥5000万(或重点单位) + **10 例案例** |
-| 测绘 | 不需要 | **装机量是影响面变量**（FOFA 等被动测绘） |
-| 复现 | 官方源装包、容器内真二进制 | **本地/自建环境复现为主**，公网仅被动计数 |
+- 目标必须**开源**，且 **STAR + FORK + WATCH ≥ 500**，被其他软件引用依赖。
+- 漏洞**真实可利用**，不靠关 ASLR/PIE 等做本地特化；**数量与级别以 CNVD 收录为准**。
+- **挖掘**：高危 6 / 中危 4 / 低危 1 分。**修复**（上游合并）：高危 3 / 中危 2 / 低危 0.5 分。
+- `总分 = 挖掘 + 修复`。一个高危洞自挖自修 = 9 分。**每个洞都要走到"既收录又修复"。**
+- 计分截止 **2026-05-31**；CNVD 通用型收录常需 1 个月以上，尽早报。
 
 ## 结构
 
 ```
-extensions/ccnvd/        /ccnvd 命令 + 任务说明
-  brief.md               硬门槛、授权边界、通用型门槛、选型、挖掘、验收
-  idea.md                国产选型库：候选分层、录用率星级、爱企查×FOFA 选型
-  pack.md                CNVD 报送材料规范（三图、10 例案例、Word 附件）
+extensions/ccnvd/        /ccnvd 挖掘 · /ppoc 报送 · /pfix 修复
+  brief.md               赛道门槛、选型、挖掘、定级、修复设计、验收
+  idea.md                开源选型库：star+fork+watch 核验、按危害级别选方向
+  pack.md                CNVD 报送材料规范（收录为计量基准）
+  fix.md                 上游修复 PR 规范（不引入回归、披露合规）
 tools/container.ts       复现容器工具（web/debug 两类镜像）
-tools/recon.ts           被动测绘工具（FOFA），只查引擎 API、不碰目标
+tools/recon.ts           被动测绘工具（FOFA），本赛道一般用不上，可选
 skills/                  审计方法论（审计上下文/变体/误报/C审计/pwn）
-images/web/lnmp          国产 PHP 应用本地环境（nginx+php+mysql）
-images/debug/            二进制/固件/中间件调试镜像
+images/debug/            原生/网络服务/中间件调试镜像
+images/web/lnmp          开源 PHP/Web 应用本地环境
 templates/poc/           CNVD 报送产出骨架
 bin/install              软链技能/工具/扩展，构建镜像
 bin/web                  起停 ompweb 会话宿主与 web 服务
@@ -34,14 +33,14 @@ work/<target>/           每个目标的工作目录
 pocs/<target>/           报送产出（仓库名含 CNVD 编号）
 ```
 
-## 授权与法律边界
+## 挖掘与修复双交付
 
-CNVD 报送是合法的协同披露，但「为取证去打别人的生产系统」会从合规研究变成犯罪（刑法第 285 条）。本工作流把边界做成硬门槛（见 `brief.md` 第一节）：
+每个洞两条并行得分线：
 
-- **攻击动作只在本地/自建/授权环境做**；PoC 只在这里跑通。
-- **公网只允许**：① 测绘引擎 API 被动计数估影响面；② 自建/授权实例上的最小化只读核对。
-- 测绘命中的第三方站点**只进案例计数，绝不作为攻击对象**。
-- 厂商修复并拿到编号前不披露、不出售。
+- **挖掘线**（`/ppoc`）：验证 → 报 CNVD → 收录（计挖掘分）。
+- **修复线**（`/pfix`）：最小根因补丁 → 跑通上游测试 + 回归测试 → 提 PR → 合并（计修复分）。
+
+披露纪律：拿到 CNVD 编号 / 走完上游安全流程前，不公开利用细节、不在 PR 里写成可利用 0day。
 
 ## 部署
 
@@ -59,7 +58,7 @@ bin/install
 
 `omp` 用预编译二进制。装完跑一次 `omp` 完成模型供应商授权，凭据落在 `~/.omp/agent/agent.db`。
 
-`bin/install` 会构建镜像：`ccnvd-web:lnmp`（本地 PHP 环境）、`ccnvd-debug:{ubuntu-26.04,ubuntu-24.04,debian-13,debian-12}`（调试）。
+`bin/install` 构建镜像：`ccnvd-web:lnmp`、`ccnvd-debug:{ubuntu-26.04,ubuntu-24.04,debian-13,debian-12}`。
 
 把配置写进 `~/.omp/agent/config.yml`：
 
@@ -78,13 +77,9 @@ tools:
   approvalMode: yolo
 ```
 
-`goal.continuationModes` 必须含 `rpc`，ompweb 用 RPC 模式起会话，不加这一项 goal 跑完一轮就停。
+`goal.continuationModes` 必须含 `rpc`。GitHub 访问（核 star+fork+watch、提修复 PR）需配好 `gh` 凭据。
 
-**测绘 key**：`recon` 工具读环境变量 `FOFA_KEY`（账号需要邮箱时再加 `FOFA_EMAIL`）。写进起 ompweb/omp 的环境里，**不要硬编码进任何会提交的文件**。
-
-```sh
-export FOFA_KEY=... FOFA_EMAIL=...
-```
+> `recon`（FOFA）本赛道一般不需要；如要用，`recon` 读环境变量 `FOFA_KEY`（账号需要邮箱时加 `FOFA_EMAIL`），别硬编码进会提交的文件。
 
 ## 使用
 
@@ -92,26 +87,24 @@ export FOFA_KEY=... FOFA_EMAIL=...
 bin/web
 ```
 
-拉起 `ompweb host` 与 web 服务，后者监听 `127.0.0.1:30177`。从本地访问走 SSH 隧道：
+拉起 `ompweb host` 与 web 服务（`127.0.0.1:30177`）。本地走 SSH 隧道：
 
 ```sh
 ssh -L 30177:127.0.0.1:30177 <vps>
 ```
 
-浏览器打开 `http://localhost:30177`，在 ccnvd 目录新建会话，输入框执行 `/ccnvd`。
+浏览器打开 `http://localhost:30177`，在 ccnvd 目录新建会话，执行 `/ccnvd`。会话自己读 `board.md`/`idea.md` 选开源目标、核 star+fork+watch、建 `work/<target>/`、撞车检查、起环境、挖掘并验证。之后 `/ppoc` 出报送材料、`/pfix` 出修复 PR。
 
-会话进入 goal 模式，自己读 `board.md`/`idea.md` 选目标、建 `work/<target>/`、做撞车检查、起本地环境、开始挖掘。验证完成后用 `/ppoc` 打包报送材料。关掉浏览器或断 SSH 都不影响，`ompweb host` 持有会话进程。
-
-任务结束收摊：
+收摊：
 
 ```sh
 bin/web stop
 ```
 
-它停掉 `ompweb host` 与 web 服务（所有 omp 进程的父进程）。复现容器独立于 omp，按需清理：
+复现容器按需清理：
 
 ```sh
 docker ps -a --filter label=ccnvd.target -q | xargs -r docker rm -f
 ```
 
-一个目标占复现容器 1.5 核 2G，4 核机器上并发两个目标是上限。
+一个目标占复现容器 1.5 核 2G，4 核机器并发两个目标为上限。
