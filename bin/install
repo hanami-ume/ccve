@@ -30,3 +30,14 @@ for dockerfile in "$ROOT"/images/debug/*.Dockerfile; do
 		echo "image: $tag (built)"
 	fi
 done
+
+for dockerfile in "$ROOT"/images/agent/*.Dockerfile; do
+	name="$(basename "$dockerfile" .Dockerfile)"
+	tag="ccve-agent:$name"
+	if docker image inspect "$tag" >/dev/null 2>&1; then
+		echo "image: $tag (exists)"
+	else
+		docker build -f "$dockerfile" -t "$tag" "$ROOT/images/agent"
+		echo "image: $tag (built)"
+	fi
+done
