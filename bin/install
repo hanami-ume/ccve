@@ -4,7 +4,7 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}"
 
-mkdir -p "$AGENT_DIR/skills" "$AGENT_DIR/tools" "$AGENT_DIR/extensions/ccve"
+mkdir -p "$AGENT_DIR/skills" "$AGENT_DIR/tools" "$AGENT_DIR/extensions/ccnvd"
 
 for dir in "$ROOT"/skills/*/; do
 	name="$(basename "$dir")"
@@ -13,20 +13,25 @@ for dir in "$ROOT"/skills/*/; do
 done
 
 ln -sfn "$ROOT/tools/container.ts" "$AGENT_DIR/tools/container.ts"
-echo "tool: container"
+ln -sfn "$ROOT/tools/recon.ts" "$AGENT_DIR/tools/recon.ts"
+echo "tool: container, recon"
 
-ln -sfn "$ROOT/extensions/ccve/index.ts" "$AGENT_DIR/extensions/ccve/index.ts"
-ln -sfn "$ROOT/extensions/ccve/brief.md" "$AGENT_DIR/extensions/ccve/brief.md"
-ln -sfn "$ROOT/extensions/ccve/pack.md" "$AGENT_DIR/extensions/ccve/pack.md"
-echo "extension: ccve"
+ln -sfn "$ROOT/extensions/ccnvd/index.ts" "$AGENT_DIR/extensions/ccnvd/index.ts"
+ln -sfn "$ROOT/extensions/ccnvd/brief.md" "$AGENT_DIR/extensions/ccnvd/brief.md"
+ln -sfn "$ROOT/extensions/ccnvd/idea.md" "$AGENT_DIR/extensions/ccnvd/idea.md"
+ln -sfn "$ROOT/extensions/ccnvd/pack.md" "$AGENT_DIR/extensions/ccnvd/pack.md"
+echo "extension: ccnvd"
 
-for dockerfile in "$ROOT"/images/debug/*.Dockerfile; do
-	distro="$(basename "$dockerfile" .Dockerfile)"
-	tag="ccve-debug:$distro"
+# images/<kind>/<name>.Dockerfile  ->  ccnvd-<kind>:<name>
+for dockerfile in "$ROOT"/images/*/*.Dockerfile; do
+	[ -e "$dockerfile" ] || continue
+	kind="$(basename "$(dirname "$dockerfile")")"
+	name="$(basename "$dockerfile" .Dockerfile)"
+	tag="ccnvd-$kind:$name"
 	if docker image inspect "$tag" >/dev/null 2>&1; then
 		echo "image: $tag (exists)"
 	else
-		docker build -f "$dockerfile" -t "$tag" "$ROOT/images/debug"
+		docker build -f "$dockerfile" -t "$tag" "$(dirname "$dockerfile")"
 		echo "image: $tag (built)"
 	fi
 done

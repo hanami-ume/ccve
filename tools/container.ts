@@ -4,7 +4,7 @@ import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
 const TAIL_LINES = 200;
 const DEFAULT_TIMEOUT_SECONDS = 600;
-const TARGET_ENTRY = "ccve.target";
+const TARGET_ENTRY = "ccnvd.target";
 const TARGET_RE = /^[a-zA-Z0-9._-]+$/;
 const ID_RE = /^[a-f0-9]{6,64}$/;
 
@@ -49,7 +49,7 @@ const factory: CustomToolFactory = (pi) => {
 
 	const listIds = async (target: string): Promise<string[]> => {
 		const listed = await pi.exec("docker", [
-			"ps", "-a", "--filter", `label=ccve.target=${target}`, "--format", "{{.ID}}",
+			"ps", "-a", "--filter", `label=ccnvd.target=${target}`, "--format", "{{.ID}}",
 		]);
 		return listed.stdout.trim().split("\n").filter(Boolean);
 	};
@@ -58,27 +58,29 @@ const factory: CustomToolFactory = (pi) => {
 		name: "container",
 		label: "Container",
 		description:
-			"Debug containers for this session's target: gdb, pwndbg, pwntools, ROPgadget, compilers. " +
+			"Containers for this session's target. Web env (ccnvd-web:lnmp): nginx/php/mysql for building domestic CMS locally. " +
+			"Debug env (ccnvd-debug:*): gdb, pwndbg, pwntools, ROPgadget, compilers for binary/firmware/middleware targets. " +
 			"Runs as your host uid and mounts work/<target> at the same absolute path, so files it writes are the same files. " +
 			"op=run starts one from an image you pick and returns its docker container id; op=exec runs a command in it by that id. " +
-			"A target may have several containers. When it has exactly one, id may be omitted.",
+			"A target may have several containers. When it has exactly one, id may be omitted. " +
+			"This is your reproduction sandbox — do all attack actions here, never against third-party public hosts.",
 		loadMode: "essential",
 		approval: "exec",
 		parameters: pi.zod.object({
 			op: pi.zod.enum(["run", "exec", "stop", "rm", "ls"]),
 			target: pi.zod.string().optional().describe("Target name under work/. Remembered after the first call"),
 			id: pi.zod.string().optional().describe("Docker container id. Optional when the target has exactly one container"),
-			image: pi.zod.string().optional().describe("Image for op=run, e.g. ccve-debug:debian-13"),
+			image: pi.zod.string().optional().describe("Image for op=run, e.g. ccnvd-web:lnmp or ccnvd-debug:debian-13"),
 			cmd: pi.zod.string().optional().describe("Shell command. Required for op=exec"),
 			timeout: pi.zod.number().optional().describe("Seconds. Default 600"),
 		}),
 
 		async execute(_toolCallId, params, _onUpdate, ctx, signal) {
 			if (params.op === "ls") {
-				const filter = params.target ? `label=ccve.target=${params.target}` : "label=ccve.target";
+				const filter = params.target ? `label=ccnvd.target=${params.target}` : "label=ccnvd.target";
 				const listed = await pi.exec("docker", [
 					"ps", "-a", "--filter", filter,
-					"--format", '{{.ID}}\t{{.Label "ccve.target"}}\t{{.Image}}\t{{.Status}}',
+					"--format", '{{.ID}}\t{{.Label "ccnvd.target"}}\t{{.Image}}\t{{.Status}}',
 				]);
 				return { content: [{ type: "text", text: listed.stdout.trim() || "(none)" }] };
 			}
@@ -93,7 +95,7 @@ const factory: CustomToolFactory = (pi) => {
 				const image = params.image?.trim();
 				const available = async () => {
 					const listed = await pi.exec("docker", [
-						"images", "ccve-debug", "--format", "{{.Repository}}:{{.Tag}}",
+						"images", "ccnvd-web", "ccnvd-debug", "--format", "{{.Repository}}:{{.Tag}}",
 					]);
 					return listed.stdout.trim().split("\n").filter(Boolean).join(", ") || "(none — run bin/install)";
 				};
@@ -103,7 +105,7 @@ const factory: CustomToolFactory = (pi) => {
 
 				const created = await pi.exec("docker", [
 					"run", "-d",
-					"--label", `ccve.target=${target}`,
+					"--label", `ccnvd.target=${target}`,
 					"--cpus", "1.5", "--memory", "2g",
 					"--user", `${uid}:${gid}`,
 					"-v", `${dir}:${dir}`,
